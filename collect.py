@@ -83,12 +83,16 @@ def hd_detail(session, code, branch):
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n\s*\n+", "\n", text)
     a, z = text.find("행사 정보"), text.find("고객님께 추천")
+    if a < 0:  # '행사 정보' 칸이 없는 글은 이미지 설명 다음부터 읽음
+        a = text.find("이미지 사진")
+        a = a + 1 if a >= 0 else -1
     body = text[a + 5:z] if 0 <= a < z else ""
     body = body.split("이미지 사진")[0]
     return " / ".join(x.strip() for x in body.split("\n") if x.strip())
 
 
 def collect_hyundai():
+    cache = {}
     s = requests.Session()
     s.headers["User-Agent"] = UA
     for branch, (brand, store) in HD_STORES.items():
@@ -116,10 +120,13 @@ def collect_hyundai():
                             continue
                         code = it.get("evntCrdCd")
                         link = f"https://www.ehyundai.com/newPortal/SN/SN_0201000.do?evntCrdCd={code}&branchCd={branch}"
-                        detail = ""
-                        if kind == "사은":
+                        if code not in cache:
                             time.sleep(PAUSE)
-                            detail = hd_detail(s, code, branch)
+                            try:
+                                cache[code] = hd_detail(s, code, branch)
+                            except Exception:
+                                cache[code] = ""
+                        detail = cache[code]
                         add(brand, store, kind, title, f"{start} ~ {end}", it.get("evntPlceNm") or "", detail, link)
                     pg += 1
                     time.sleep(PAUSE)
@@ -151,9 +158,10 @@ def collect_simon():
                         continue
                     seen.add(key)
                     path = "gift" if disp == "GIFT" else "special"
+                    body = BeautifulSoup(it.get("content") or "", "html.parser").get_text(" ", strip=True)
                     add("신세계아울렛", "전점" if shared else store, kind, it.get("title"),
                         f"{it.get('saleFromDate') or ''} ~ {end}", "",
-                        "상세 내용은 이미지로 게시됨" if kind == "사은" else "",
+                        body or "상세 내용은 이미지로 게시됨",
                         f"https://www.premiumoutlets.co.kr/rpage/shopping-info/news/{path}-detail/{code}/{it.get('id')}")
                 time.sleep(PAUSE)
         except Exception as e:
@@ -168,11 +176,12 @@ LT_STORES = {  # 롯데프리미엄아울렛 6개점
 LT = "https://www.lotteshopping.com"
 
 
-def lt_detail(session, thku_no):
-    html = session.get(f"{LT}/thku/thkuDetail?thkuNo={thku_no}", timeout=20).text
-    body = BeautifulSoup(html, "html.parser").select_one(".__body")
-    text = body.get_text(" ", strip=True) if body else ""
-    return "" if text.startswith("$(function") else text
+def lt_detail(session, url):
+    soup = BeautifulSoup(session.get(url, timeout=20).text, "html.parser")
+    for tag in soup(["script", "style"]):
+        tag.decompose()
+    body = soup.select_one(".__body")
+    return body.get_text(" ", strip=True) if body else ""
 
 
 def collect_lotte():
@@ -205,14 +214,20 @@ def collect_lotte():
                             continue
                         if ended(period.split("~")[-1]):
                             continue
+                        if kind == "사은":
+                            link = f"{LT}/thku/thkuDetail?thkuNo={no}"
+                        else:
+                            link = f"{LT}/shpgnews/shpgnewsDetail?shpgNewsNo={no}"
                         detail = ""
-                        if kind == "사은" and no:
+                        if no:
                             if no not in details:
                                 time.sleep(PAUSE)
-                                details[no] = lt_detail(s, no)
+                                try:
+                                    details[no] = lt_detail(s, link)
+                                except Exception:
+                                    details[no] = ""
                             detail = details[no]
                         place = " / ".join(x for x in info if x)
-                        link = f"{LT}/thku/thkuDetail?thkuNo={no}" if kind == "사은" else f"{LT}/contents/shpgInfo?cstrCd={code}"
                         add("롯데프리미엄아울렛", store, kind, title, period, place, detail, link)
                     time.sleep(PAUSE)
                     if len(items) < 12 or new == 0:
@@ -243,8 +258,13 @@ if __name__ == "__main__":
         fn()
         print(f"[{name}] {len(rows) - before}건 수집")
     os.makedirs("output", exist_ok=True)
+    result = {"수집일": str(TODAY), "실패": problems, "행사": rows}
     with open("output/events.json", "w", encoding="utf-8") as f:
-        json.dump({"수집일": str(TODAY), "실패": problems, "행사": rows}, f, ensure_ascii=False, indent=1)
+        json.dump(result, f, ensure_ascii=False, indent=1)
+    # 날짜별 기록은 지우지 않고 계속 쌓아 둠 (원문 페이지가 사라져도 내용이 남도록)
+    os.makedirs("output/history", exist_ok=True)
+    with open(f"output/history/{TODAY}.json", "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=1)
     md = summary_markdown()
     print(md)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

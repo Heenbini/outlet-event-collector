@@ -92,7 +92,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   </div>
   <div class="count" id="count"></div>
   <div id="list"></div>
-  <p class="note">※ 여러 점포에 똑같이 올라온 행사는 한 장으로 합쳤어요. · 신세계 사은행사는 상세가 이미지로만 게시되어 '원문'에서 확인해야 해요. · 분류와 핵심 조건은 자동으로 뽑은 것이라 틀릴 수 있어요.</p>
+  <p class="note">※ 여러 점포에 똑같이 올라온 행사는 한 장으로 합쳤어요. · 신세계는 상세가 대부분 이미지로만 게시되어 '원문'에서 확인해야 해요. · 지난 수집 기록은 저장소에 날짜별로 계속 보관돼요. · 분류와 핵심 조건은 자동으로 뽑은 것이라 틀릴 수 있어요.</p>
 </main>
 <script>
 const D = __DATA__;
@@ -144,7 +144,7 @@ function render() {
       <div class="title">${esc(r.title)}</div>
       <div class="period">${esc(r.p)}${r.pl ? " · " + esc(r.pl) : ""}</div>
       ${pts.length ? `<ul class="points">${pts.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
-      ${r.d && r.k === "사은" ? `<details><summary>상세 내용</summary>${esc(r.d)}</details>` : ""}
+      ${r.d && r.d !== "상세 내용은 이미지로 게시됨" ? `<details><summary>상세 내용</summary>${esc(r.d)}</details>` : (r.d ? `<div class="period">상세는 이미지로 게시됨 · 원문에서 확인</div>` : "")}
       ${r.l ? `<a class="go" href="${esc(r.l)}" target="_blank" rel="noopener">원문 ›</a>` : ""}
     </div>`;
   }).join("") || `<div class="empty">조건에 맞는 행사가 없어요.</div>`;
@@ -185,7 +185,7 @@ if __name__ == "__main__":
         sa = r["구분"] == "사은"
         rows.append({"b": r["유통사"], "s": r["점포"], "sl": r["점포목록"], "c": r["점포수"], "k": r["구분"],
                      "title": r["행사명"], "p": r["기간"], "pl": r["장소"] if not sa else "",
-                     "d": r["상세"], "pts": key_points(r["상세"]) if sa else "", "l": r["링크"],
+                     "d": r["상세"], "pts": key_points(r["상세"]), "l": r["링크"],
                      "t": sa_kind(r["행사명"]) if sa else tag(r["행사명"]), "n": is_new})
 
     brands = [{"key": k, "label": lb, "color": c, "stores": stores.get(k, [])} for k, lb, c in BRAND_INFO]

@@ -136,10 +136,10 @@ def build(data, path):
     table(ws2, [16, 8, 40, 44, 26, 12], "COMMON")
 
     ws3 = wb.create_sheet("점포별 행사")
-    ws3.append(["유통사", "점포", "행사명", "기간", "장소", "유형", "링크"])
+    ws3.append(["유통사", "점포", "행사명", "기간", "장소", "유형", "핵심 내용", "상세 원문", "링크"])
     for r in sorted(ev, key=lambda r: ((BRANDS.index(r["유통사"]) if r["유통사"] in BRANDS else 99), r["점포"])):
-        ws3.append([r["유통사"], r["점포"], r["행사명"], r["기간"], r["장소"], tag(r["행사명"]), r["링크"]])
-    table(ws3, [16, 22, 46, 24, 26, 12, 10], "EVENTS", link_col=7)
+        ws3.append([r["유통사"], r["점포"], r["행사명"], r["기간"], r["장소"], tag(r["행사명"]), key_points(r["상세"]), r["상세"], r["링크"]])
+    table(ws3, [16, 22, 40, 22, 22, 12, 40, 50, 10], "EVENTS", link_col=9)
 
     # 요약 시트 (건수는 다른 시트를 세는 수식이라 시트를 고치면 같이 바뀜)
     ws0["A1"] = "아울렛 사은행사·행사 주간 수집"
