@@ -11,12 +11,12 @@ import shutil
 
 from make_excel import event_points, key_points, merge, parse_period, sa_kind, tag
 
-BRAND_INFO = [  # (데이터 속 이름, 화면 이름, 색)
-    ("현대프리미엄아울렛", "현대프리미엄", "#2f6f5e"),
-    ("현대시티아울렛", "현대시티", "#4f8a74"),
-    ("커넥트현대", "커넥트현대", "#3d6f9e"),
-    ("신세계사이먼", "신세계사이먼", "#b0413e"),
-    ("롯데프리미엄아울렛", "롯데프리미엄", "#6b4fa0"),
+BRAND_INFO = [  # (데이터 속 이름, 화면 이름, 색, 선택 버튼 글자색)
+    ("현대프리미엄아울렛", "현대프리미엄", "#1f8a4c", "#fff"),
+    ("현대시티아울렛", "현대시티", "#1d5fd6", "#fff"),
+    ("커넥트현대", "커넥트현대", "#e6b000", "#191f28"),
+    ("신세계사이먼", "신세계사이먼", "#d0312d", "#fff"),
+    ("롯데프리미엄아울렛", "롯데프리미엄", "#6b4fa0", "#fff"),
 ]
 
 TEMPLATE = r"""<!DOCTYPE html>
@@ -46,7 +46,10 @@ TEMPLATE = r"""<!DOCTYPE html>
   .chip .c { color:var(--faint); font-size:12px; margin-left:3px; }
   .chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
   .chip.on .c { color:#d1d6db; }
-  .chip.brand.on { background:var(--bc); border-color:var(--bc); }
+  .chip.brand:not([data-v=""])::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--bc); margin-right:6px; vertical-align:1px; }
+  .chip.brand.on::before { background:var(--fg) !important; }
+  .chip.brand.on { background:var(--bc); border-color:var(--bc); color:var(--fg, #fff); }
+  .chip.brand.on .c { color:inherit; opacity:.75; }
   .chip.small { padding:5px 11px; font-size:13px; }
   .dates { align-items:center; }
   .dates input[type=date] { flex:none; border:1px solid var(--line); border-radius:8px; padding:5px 8px; font:inherit; font-size:13px; background:#fff; color:var(--ink); }
@@ -59,7 +62,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   .card::before { content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--bc); }
   .meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12.5px; color:var(--sub); margin-bottom:5px; }
   .badge { font-size:11.5px; font-weight:600; padding:2px 7px; border-radius:5px; background:#f2f4f6; color:var(--sub); }
-  .badge.b { background:color-mix(in srgb, var(--bc) 12%, white); color:var(--bc); }
+  .badge.b { background:color-mix(in srgb, var(--bc) 14%, white); color:color-mix(in srgb, var(--bc) 75%, black); }
   .badge.new { background:var(--new); color:#fff; }
   .title { font-size:15.5px; font-weight:600; line-height:1.4; letter-spacing:-.2px; }
   .period { font-size:13px; color:var(--sub); margin-top:3px; }
@@ -127,8 +130,8 @@ const pass = (r, skip) => inTab(r)
 const n = f => D.rows.filter(f).length;
 
 function chips(el, items, cur, key, cls = "") {
-  $(el).innerHTML = items.map(([v, txt, c, bc]) =>
-    `<button class="chip ${cls} ${cur === v ? "on" : ""}" data-v="${esc(v)}" style="--bc:${bc || "#191f28"}">${esc(txt)}${c !== null ? `<span class="c">${c}</span>` : ""}</button>`).join("");
+  $(el).innerHTML = items.map(([v, txt, c, bc, fg]) =>
+    `<button class="chip ${cls} ${cur === v ? "on" : ""}" data-v="${esc(v)}" style="--bc:${bc || "#191f28"};--fg:${fg || "#fff"}">${esc(txt)}${c !== null ? `<span class="c">${c}</span>` : ""}</button>`).join("");
   $(el).onclick = e => { const b = e.target.closest("button"); if (!b) return; S[key] = b.dataset.v; if (key === "brand") S.store = ""; render(); };
 }
 
@@ -138,7 +141,7 @@ function render() {
   $("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; S.tab = b.dataset.k; S.sub = ""; render(); };
 
   chips("brands", [["", "전체", n(r => pass(r, "brand")), null],
-    ...D.brands.map(b => [b.key, b.label, n(r => r.b === b.key && pass(r, "brand")), b.color])], S.brand, "brand", "brand");
+    ...D.brands.map(b => [b.key, b.label, n(r => r.b === b.key && pass(r, "brand")), b.color, b.fg])], S.brand, "brand", "brand");
 
   if (S.brand) {
     const stores = D.brands.find(b => b.key === S.brand).stores;
@@ -211,7 +214,7 @@ if __name__ == "__main__":
                      "d": r["상세"], "pts": key_points(r["상세"]) if sa else (event_points(r["상세"]) or key_points(r["상세"])), "l": r["링크"],
                      "t": sa_kind(r["행사명"]) if sa else tag(r["행사명"]), "n": is_new})
 
-    brands = [{"key": k, "label": lb, "color": c, "stores": stores.get(k, [])} for k, lb, c in BRAND_INFO]
+    brands = [{"key": k, "label": lb, "color": c, "fg": fg, "stores": stores.get(k, [])} for k, lb, c, fg in BRAND_INFO]
     payload = json.dumps({"brands": brands, "rows": rows}, ensure_ascii=False).replace("</", "<\\/")
     os.makedirs("docs", exist_ok=True)
     html = TEMPLATE.replace("__DATA__", payload).replace("__DATE__", data["수집일"])
