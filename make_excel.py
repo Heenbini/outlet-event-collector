@@ -1,0 +1,157 @@
+"""
+output/events.json → reports/아울렛행사_YYYY-MM-DD.xlsx
+- 여러 점포에 똑같이 올라온 행사는 한 줄로 합칩니다 (점포 칸에 점포명을 모아 적음)
+- 시트: 요약 / 사은행사 / 공통 행사 / 점포별 행사
+"""
+import json
+import os
+from collections import OrderedDict
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.table import Table, TableStyleInfo
+
+FONT = "맑은 고딕"
+HDR_FILL = PatternFill("solid", start_color="1F3A5F")
+HDR_FONT = Font(name=FONT, bold=True, color="FFFFFF", size=10)
+BODY = Font(name=FONT, size=10)
+LINK = Font(name=FONT, size=10, color="0563C1", underline="single")
+SIDE = Side(style="thin", color="D0D5DD")
+BORDER = Border(left=SIDE, right=SIDE, top=SIDE, bottom=SIDE)
+WRAP = Alignment(wrap_text=True, vertical="top")
+
+STORE_COUNT = {"현대아울렛": 8, "커넥트현대": 2, "신세계아울렛": 5, "롯데아울렛": 6}
+BRANDS = list(STORE_COUNT)
+
+
+def tag(title):
+    t = title.upper()
+    rules = [("팝업", ["POP-UP", "POP UP", "팝업", "NOW OPEN", "OPENING", "GRAND OPEN", "신규"]),
+             ("시즌오프", ["SEASON OFF", "시즌오프", "시즌 오프", "클리어런스", "CLEARANCE"]),
+             ("아우터·방한", ["아우터", "OUTER", "패딩", "다운", "모피", "방한"]),
+             ("대형행사", ["BLACK FRIDAY", "블랙데이", "SUPER SALE", "페스타", "FESTA", "대전", "감사제", "위크", "WEEK"]),
+             ("할인·특가", ["%", "특가", "할인", "SALE", "균일가", "PROMOTION", "프로모션"]),
+             ("F&B", ["케이크", "도넛", "떡", "호떡", "옥수수", "다이닝", "식당", "맛집", "커피", "훠궈", "프레시마켓", "밀크바", "캔디"]),
+             ("체험·이벤트", ["이벤트", "EVENT", "체험", "LUCKY", "드로우"])]
+    for name, kws in rules:
+        if any(k in t for k in kws):
+            return name
+    return "기타"
+
+
+def merge(rows):
+    """같은 유통사·구분·행사명·기간이면 한 줄로 합치고 점포를 모은다."""
+    groups = OrderedDict()
+    for r in rows:
+        key = (r["유통사"], r["구분"], r["행사명"], r["기간"])
+        if key not in groups:
+            groups[key] = dict(r, 점포목록=[])
+        if r["점포"] not in groups[key]["점포목록"]:
+            groups[key]["점포목록"].append(r["점포"])
+    out = []
+    for g in groups.values():
+        stores = g["점포목록"]
+        n = len(stores)
+        if "전점" in stores or n >= STORE_COUNT.get(g["유통사"], 99):
+            g["점포"], g["점포수"] = "전점", STORE_COUNT.get(g["유통사"], n)
+        else:
+            g["점포"], g["점포수"] = ", ".join(stores), n
+        out.append(g)
+    return out
+
+
+def table(ws, widths, name, link_col=None):
+    for i, w in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    for row in ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=len(widths)):
+        for c in row:
+            c.font, c.alignment, c.border = BODY, WRAP, BORDER
+    for c in ws[1][:len(widths)]:
+        c.font, c.fill = HDR_FONT, HDR_FILL
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    if link_col:
+        for r in range(2, ws.max_row + 1):
+            c = ws.cell(row=r, column=link_col)
+            if c.value and str(c.value).startswith("http"):
+                c.hyperlink, c.value, c.font = c.value, "바로가기", LINK
+    ws.freeze_panes = "A2"
+    if ws.max_row > 1:
+        t = Table(displayName=name, ref=f"A1:{get_column_letter(len(widths))}{ws.max_row}")
+        t.tableStyleInfo = TableStyleInfo(name="TableStyleLight1", showRowStripes=True)
+        ws.add_table(t)
+
+
+def build(data, path):
+    rows = merge(data["행사"])
+    sa = [r for r in rows if r["구분"] == "사은"]
+    ev = [r for r in rows if r["구분"] == "행사"]
+    common = [r for r in ev if r["점포수"] >= 3]
+
+    wb = Workbook()
+    ws0 = wb.active
+    ws0.title = "요약"
+
+    ws1 = wb.create_sheet("사은행사")
+    ws1.append(["유통사", "점포", "행사명", "기간", "장소/참여방법", "상세(조건·증정품)", "링크"])
+    for r in sorted(sa, key=lambda r: (BRANDS.index(r["유통사"]), r["점포수"] < 3, r["점포"])):
+        ws1.append([r["유통사"], r["점포"], r["행사명"], r["기간"], r["장소"], r["상세"], r["링크"]])
+    table(ws1, [12, 22, 38, 24, 26, 70, 10], "SA", link_col=7)
+
+    ws2 = wb.create_sheet("공통 행사")
+    ws2.append(["유통사", "점포 수", "점포", "행사명", "기간", "유형"])
+    for r in sorted(common, key=lambda r: (BRANDS.index(r["유통사"]), -r["점포수"])):
+        ws2.append([r["유통사"], r["점포수"], r["점포"], r["행사명"], r["기간"], tag(r["행사명"])])
+    table(ws2, [12, 8, 40, 44, 26, 12], "COMMON")
+
+    ws3 = wb.create_sheet("점포별 행사")
+    ws3.append(["유통사", "점포", "행사명", "기간", "장소", "유형", "링크"])
+    for r in sorted(ev, key=lambda r: (BRANDS.index(r["유통사"]), r["점포"])):
+        ws3.append([r["유통사"], r["점포"], r["행사명"], r["기간"], r["장소"], tag(r["행사명"]), r["링크"]])
+    table(ws3, [12, 22, 46, 24, 26, 12, 10], "EVENTS", link_col=7)
+
+    # 요약 시트 (건수는 다른 시트를 세는 수식이라 시트를 고치면 같이 바뀜)
+    ws0["A1"] = "아울렛 사은행사·행사 주간 수집"
+    ws0["A1"].font = Font(name=FONT, bold=True, size=14)
+    ws0["A2"] = f"수집일: {data['수집일']} / 출처: 각 사 공식 홈페이지 / 여러 점포 공통 행사는 한 줄로 합침"
+    ws0["A2"].font = Font(name=FONT, size=10, color="555555")
+    ws0.append([])
+    ws0.append(["유통사", "점포 수", "사은행사", "공통 행사", "점포별 행사"])
+    first = ws0.max_row + 1
+    for b in BRANDS:
+        r = ws0.max_row + 1
+        ws0.append([b, STORE_COUNT[b], f"=COUNTIF(사은행사!$A:$A,A{r})",
+                    f"=COUNTIF('공통 행사'!$A:$A,A{r})", f"=COUNTIF('점포별 행사'!$A:$A,A{r})"])
+    last = ws0.max_row
+    ws0.append(["합계"] + [f"=SUM({c}{first}:{c}{last})" for c in "BCDE"])
+    total = ws0.max_row
+    for i, w in enumerate([16, 10, 12, 12, 14], 1):
+        ws0.column_dimensions[get_column_letter(i)].width = w
+    for c in ws0[first - 1][:5]:
+        c.font, c.fill, c.border = HDR_FONT, HDR_FILL, BORDER
+        c.alignment = Alignment(horizontal="center")
+    for r in range(first, total + 1):
+        for c in ws0[r][:5]:
+            c.font, c.border = Font(name=FONT, size=10, bold=(r == total)), BORDER
+            if c.column > 1:
+                c.alignment = Alignment(horizontal="center")
+    notes = ["※ 공통 행사: 같은 유통사의 3개 점포 이상에 똑같이 올라온 행사",
+             "※ 유형은 행사명 단어로 자동 분류한 것이라 틀릴 수 있음",
+             "※ 신세계아울렛 사은행사는 상세가 이미지로만 게시되어 조건 칸이 비어 있음 (링크로 확인)"]
+    if data.get("실패"):
+        notes.append("※ 이번 주 수집 실패 점포: " + ", ".join(data["실패"]))
+    ws0.append([])
+    for n in notes:
+        ws0.append([n])
+        ws0.cell(row=ws0.max_row, column=1).font = Font(name=FONT, size=10, color="444444")
+
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    wb.save(path)
+
+
+if __name__ == "__main__":
+    with open("output/events.json", encoding="utf-8") as f:
+        data = json.load(f)
+    out = f"reports/아울렛행사_{data['수집일']}.xlsx"
+    build(data, out)
+    print("저장:", out)

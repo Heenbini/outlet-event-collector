@@ -1,8 +1,13 @@
-# 행사 수집: collect.py를 실행해서 3개사 32개 점포의 사은행사·행사를 모읍니다
+# 행사 수집: 3개사 21개 점포의 사은행사·행사를 모아 엑셀과 웹페이지를 만들고 저장소에 저장합니다
 name: 행사 수집
 
 on:
-  workflow_dispatch:   # 지금은 버튼으로만 실행 (매주 자동 실행은 5단계에서 추가)
+  workflow_dispatch:              # Actions 화면의 버튼으로 실행
+  schedule:
+    - cron: "23 22 * * 0,3,4"     # 자동 실행: 한국시간 월·목·금 오전 7시 23분 (GitHub 시간은 한국보다 9시간 느림)
+
+permissions:
+  contents: write                 # 만든 엑셀·웹페이지를 저장소에 저장할 수 있게 허락
 
 jobs:
   collect:
@@ -17,13 +22,24 @@ jobs:
           python-version: "3.12"
 
       - name: 필요한 도구 설치
-        run: pip install requests beautifulsoup4
+        run: pip install requests beautifulsoup4 openpyxl
+
+      - name: 지난 수집 결과 보관 (NEW 표시용)
+        run: if [ -f output/events.json ]; then cp output/events.json output/previous.json; fi
 
       - name: 수집 실행
         run: python collect.py
 
-      - name: 결과 파일 보관 (실행 화면에서 내려받기 가능)
-        uses: actions/upload-artifact@v4
-        with:
-          name: events
-          path: output/events.json
+      - name: 엑셀 만들기
+        run: python make_excel.py
+
+      - name: 웹페이지 만들기
+        run: python make_page.py
+
+      - name: 결과를 저장소에 저장
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add reports output docs
+          git commit -m "행사 수집 $(TZ=Asia/Seoul date +%F)" || echo "바뀐 내용 없음"
+          git push
