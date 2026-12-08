@@ -9,13 +9,13 @@ import json
 import os
 import shutil
 
-from make_excel import event_points, key_points, merge, sa_kind, tag
+from make_excel import event_points, key_points, merge, parse_period, sa_kind, tag
 
 BRAND_INFO = [  # (데이터 속 이름, 화면 이름, 색)
     ("현대프리미엄아울렛", "현대프리미엄", "#2f6f5e"),
     ("현대시티아울렛", "현대시티", "#4f8a74"),
     ("커넥트현대", "커넥트현대", "#3d6f9e"),
-    ("신세계아울렛", "신세계", "#b0413e"),
+    ("신세계사이먼", "신세계사이먼", "#b0413e"),
     ("롯데프리미엄아울렛", "롯데프리미엄", "#c0563a"),
 ]
 
@@ -48,6 +48,9 @@ TEMPLATE = r"""<!DOCTYPE html>
   .chip.on .c { color:#d1d6db; }
   .chip.brand.on { background:var(--bc); border-color:var(--bc); }
   .chip.small { padding:5px 11px; font-size:13px; }
+  .dates { align-items:center; }
+  .dates input[type=date] { flex:none; border:1px solid var(--line); border-radius:8px; padding:5px 8px; font:inherit; font-size:13px; background:#fff; color:var(--ink); }
+  .dates .lbl { flex:none; font-size:13px; color:var(--sub); margin-right:2px; }
   .tools { display:flex; gap:8px; align-items:center; margin:4px 0 12px; }
   .tools input[type=search] { flex:1; border:1px solid var(--line); border-radius:10px; padding:9px 12px; font:inherit; font-size:14px; background:#fff; }
   .toggle { flex:none; font-size:13.5px; display:flex; align-items:center; gap:5px; color:var(--sub); }
@@ -86,13 +89,14 @@ TEMPLATE = r"""<!DOCTYPE html>
   <div class="row" id="brands"></div>
   <div class="row" id="stores"></div>
   <div class="row" id="subs"></div>
+  <div class="row dates" id="dates"></div>
   <div class="tools">
     <input type="search" id="q" placeholder="행사명 · 브랜드 검색">
     <label class="toggle"><input type="checkbox" id="onlyNew"> 새 행사만</label>
   </div>
   <div class="count" id="count"></div>
   <div id="list"></div>
-  <p class="note">※ 여러 점포에 똑같이 올라온 행사는 한 장으로 합쳤어요. · 신세계는 상세가 대부분 이미지로만 게시되어 '원문'에서 확인해야 해요. · 지난 수집 기록은 저장소에 날짜별로 계속 보관돼요. · 분류와 핵심 조건은 자동으로 뽑은 것이라 틀릴 수 있어요.</p>
+  <p class="note">※ 여러 점포에 똑같이 올라온 행사는 한 장으로 합쳤어요. · 신세계는 상세가 대부분 이미지로만 게시되어 '원문'에서 확인해야 해요. · 기간 검색은 행사 기간이 고른 날짜와 겹치는 행사를 보여줘요(끝나는 날이 정해지지 않은 행사는 항상 포함). · 지난 수집 기록은 저장소에 날짜별로 계속 보관돼요. · 분류와 핵심 조건은 자동으로 뽑은 것이라 틀릴 수 있어요.</p>
 </main>
 <script>
 const D = __DATA__;
@@ -100,14 +104,25 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const color = Object.fromEntries(D.brands.map(b => [b.key, b.color]));
 const label = Object.fromEntries(D.brands.map(b => [b.key, b.label]));
-const S = { tab:"사은", brand:"", store:"", sub:"", q:"", onlyNew:false };
+const S = { tab:"사은", brand:"", store:"", sub:"", q:"", onlyNew:false, from:"", to:"", range:"" };
+const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+function presetRange(k) {
+  const t = new Date(); t.setHours(0, 0, 0, 0); const dow = t.getDay();
+  if (k === "today") return [iso(t), iso(t)];
+  if (k === "weekend") { const sat = addDays(t, (6 - dow + 7) % 7); return [iso(dow === 0 ? t : sat), iso(dow === 0 ? t : addDays(sat, 1))]; }
+  if (k === "thisweek") return [iso(t), iso(addDays(t, (7 - dow) % 7))];
+  if (k === "nextweek") { const mon = addDays(t, ((8 - dow) % 7) || 7); return [iso(mon), iso(addDays(mon, 6))]; }
+  return ["", ""];
+}
+const inRange = r => (!S.from || !r.ed || r.ed >= S.from) && (!S.to || !r.sd || r.sd <= S.to);
 
 const inTab = r => r.k === S.tab;
 const pass = (r, skip) => inTab(r)
   && (skip === "brand" || !S.brand || r.b === S.brand)
   && (skip === "store" || !S.store || r.sl.includes(S.store) || (r.s === "전점" && r.b === S.brand))
   && (skip === "sub" || !S.sub || (S.sub === "공통" ? r.c >= 3 : r.t === S.sub))
-  && (!S.onlyNew || r.n)
+  && (!S.onlyNew || r.n) && inRange(r)
   && (!S.q || (r.title + " " + r.d + " " + r.s).toLowerCase().includes(S.q));
 const n = f => D.rows.filter(f).length;
 
@@ -133,6 +148,13 @@ function render() {
   const subs = S.tab === "사은" ? ["사은", "카드혜택", "안내"] : ["공통", "대형행사", "팝업", "시즌오프", "아우터·방한", "할인·특가", "F&B", "체험·이벤트", "기타"];
   chips("subs", [["", "전체 분류", null, null], ...subs.map(s => [s, s === "공통" ? "여러 점포 공통" : s, n(r => pass(r, "sub") && (s === "공통" ? r.c >= 3 : r.t === s)), null])
     .filter(x => x[2] > 0 || S.sub === x[0])], S.sub, "sub", "small");
+
+  const presets = [["", "전체 기간"], ["today", "오늘 진행 중"], ["thisweek", "이번 주"], ["weekend", "이번 주말"], ["nextweek", "다음 주"]];
+  $("dates").innerHTML = '<span class="lbl">기간</span>' + presets.map(([k, t]) => `<button class="chip small ${S.range === k ? "on" : ""}" data-r="${k}">${t}</button>`).join("")
+    + `<input type="date" id="from" value="${S.from}"><span class="lbl">~</span><input type="date" id="to" value="${S.to}">`;
+  $("dates").querySelectorAll("button").forEach(b => b.onclick = () => { S.range = b.dataset.r; [S.from, S.to] = presetRange(S.range); render(); });
+  $("from").onchange = e => { S.from = e.target.value; S.range = "custom"; render(); };
+  $("to").onchange = e => { S.to = e.target.value; S.range = "custom"; render(); };
 
   const rows = D.rows.filter(r => pass(r));
   $("count").textContent = `${rows.length}건`;
@@ -183,7 +205,8 @@ if __name__ == "__main__":
     for r in merge(data["행사"]):
         is_new = any((group(r["유통사"]), s, r["구분"], r["행사명"]) in new_keys for s in r["점포목록"])
         sa = r["구분"] == "사은"
-        rows.append({"b": r["유통사"], "s": r["점포"], "sl": r["점포목록"], "c": r["점포수"], "k": r["구분"],
+        sd, ed = parse_period(r["기간"], data["수집일"])
+        rows.append({"sd": sd, "ed": ed, "b": r["유통사"], "s": r["점포"], "sl": r["점포목록"], "c": r["점포수"], "k": r["구분"],
                      "title": r["행사명"], "p": r["기간"], "pl": r["장소"] if not sa else "",
                      "d": r["상세"], "pts": key_points(r["상세"]) if sa else (event_points(r["상세"]) or key_points(r["상세"])), "l": r["링크"],
                      "t": sa_kind(r["행사명"]) if sa else tag(r["행사명"]), "n": is_new})

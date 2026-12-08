@@ -1,6 +1,6 @@
 """
 아울렛 사은행사·행사 수집기
-- 현대아울렛·커넥트현대 10개점 / 신세계아울렛(신세계사이먼) 5개점 / 롯데프리미엄아울렛 6개점
+- 현대아울렛·커넥트현대 10개점 / 신세계사이먼 5개점 / 롯데프리미엄아울렛 6개점
 - 각 사 공식 홈페이지에 공개된 행사 목록만 읽습니다.
 - 결과: output/events.json (+ GitHub 실행 화면에 요약표)
 """
@@ -159,13 +159,13 @@ def collect_simon():
                     seen.add(key)
                     path = "gift" if disp == "GIFT" else "special"
                     body = BeautifulSoup(it.get("content") or "", "html.parser").get_text(" ", strip=True)
-                    add("신세계아울렛", "전점" if shared else store, kind, it.get("title"),
+                    add("신세계사이먼", "전점" if shared else store, kind, it.get("title"),
                         f"{it.get('saleFromDate') or ''} ~ {end}", "",
                         body or "상세 내용은 이미지로 게시됨",
                         f"https://www.premiumoutlets.co.kr/rpage/shopping-info/news/{path}-detail/{code}/{it.get('id')}")
                 time.sleep(PAUSE)
         except Exception as e:
-            problems.append(f"신세계아울렛 {store}: {e}")
+            problems.append(f"신세계사이먼 {store}: {e}")
 
 
 # ───────────────────────── 롯데아울렛 ─────────────────────────
@@ -238,7 +238,7 @@ def collect_lotte():
 
 # ───────────────────────── 실행 ─────────────────────────
 def summary_markdown():
-    brands = ["현대프리미엄아울렛", "현대시티아울렛", "커넥트현대", "신세계아울렛", "롯데프리미엄아울렛"]
+    brands = ["현대프리미엄아울렛", "현대시티아울렛", "커넥트현대", "신세계사이먼", "롯데프리미엄아울렛"]
     lines = [f"## 수집 결과 ({TODAY})", "", "| 유통사 | 사은 | 행사 |", "|---|---|---|"]
     for b in brands:
         sa = sum(1 for r in rows if r["유통사"] == b and r["구분"] == "사은")

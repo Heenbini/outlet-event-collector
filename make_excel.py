@@ -22,7 +22,7 @@ SIDE = Side(style="thin", color="D0D5DD")
 BORDER = Border(left=SIDE, right=SIDE, top=SIDE, bottom=SIDE)
 WRAP = Alignment(wrap_text=True, vertical="top")
 
-STORE_COUNT = {"현대프리미엄아울렛": 4, "현대시티아울렛": 4, "커넥트현대": 2, "신세계아울렛": 5, "롯데프리미엄아울렛": 6}
+STORE_COUNT = {"현대프리미엄아울렛": 4, "현대시티아울렛": 4, "커넥트현대": 2, "신세계사이먼": 5, "롯데프리미엄아울렛": 6}
 BRANDS = list(STORE_COUNT)
 
 
@@ -96,10 +96,27 @@ def event_points(detail):
     # 대표 상품: '제품명 / 이름 / … / 판매가 / 가격' (현대) 또는 '이름 정가원 판매가원' (롯데)
     items = []
     for i, p in enumerate(parts):
-        if p == "제품명" and i + 1 < len(parts):
-            name = parts[i + 1]
-            price = next((parts[j + 1] for j in range(i + 2, min(i + 9, len(parts) - 1)) if parts[j] == "판매가"), "")
-            items.append(f"{name} {price.replace(' ', '')}".strip())
+        if p != "브랜드명" or i + 1 >= len(parts):
+            continue
+        brand = parts[i + 1]
+        j = next((k for k in range(i + 2, min(i + 5, len(parts))) if parts[k] == "제품명"), None)
+        if j is None:
+            continue
+        g = next((k for k in range(j + 1, min(j + 6, len(parts))) if parts[k] == "가격"), j + 1)
+        name = " ".join(parts[j + 1:g]).strip()
+        if not name:                     # 브랜드 칸에 상품명이 들어간 경우
+            brand, name = "", brand
+        price = next((parts[k + 1] for k in range(g, min(g + 6, len(parts) - 1)) if parts[k] == "판매가"), "")
+        items.append(" ".join(x for x in [brand, name, price.replace(" ", "")] if x))
+        if brand and brand not in brands and len(brands) < 8:
+            brands.append(brand)
+    if not items:
+        for i, p in enumerate(parts):
+            if p == "제품명" and i + 1 < len(parts) and parts[i + 1] != "가격":
+                price = next((parts[k + 1] for k in range(i + 2, min(i + 9, len(parts) - 1)) if parts[k] == "판매가"), "")
+                items.append(f"{parts[i + 1]} {price.replace(' ', '')}".strip())
+    if brands and not any(l.startswith("브랜드") for l in lines):
+        lines.insert(0, "브랜드: " + ", ".join(brands[:6]) + (" 외" if len(brands) > 6 else ""))
     if not items:
         for m in re.finditer(r"([가-힣A-Za-z][가-힣A-Za-z0-9()&\- ]{2,30}?)\s+([\d,]{4,9})\s*원\s*([\d,]{4,9})\s*원", text):
             items.append(f"{m.group(1).strip()} {m.group(3)}원")
@@ -109,6 +126,38 @@ def event_points(detail):
     if items:
         lines.append("상품: " + ", ".join(items[:3]))
     return " / ".join(lines)
+
+
+def parse_period(period, collected):
+    """'12.1(화) ~ 12.31(목)' 같은 기간 글자를 (시작일, 종료일) 'YYYY-MM-DD'로 바꾼다. 종료일을 모르면 ''."""
+    from datetime import date, timedelta
+    base = date.fromisoformat(collected)
+    text = re.sub(r"\([^)]*\)", "", period or "")
+
+    def one(t):
+        m = re.search(r"(\d{2,4})[.\-](\d{1,2})[.\-](\d{1,2})", t)
+        if m:
+            y = int(m.group(1)); y = y + 2000 if y < 100 else y
+            return date(y, int(m.group(2)), int(m.group(3))), True
+        m = re.search(r"(\d{1,2})[./](\d{1,2})", t)
+        if m:
+            return date(base.year, int(m.group(1)), int(m.group(2))), False
+        return None, False
+
+    no_end = "OPEN" in text.upper()
+    halves = text.split("~", 1)
+    try:
+        start, s_full = one(halves[0])
+        end, e_full = one(halves[1]) if len(halves) > 1 else (start, s_full)
+    except ValueError:
+        return "", ""
+    if start and not s_full and start > base + timedelta(days=60):
+        start = start.replace(year=start.year - 1)       # 12월에 수집한 '1.1' 시작은 올해 1월
+    if end and not e_full and start and end < start:
+        end = end.replace(year=end.year + 1)             # '12.1 ~ 1.7'이면 끝은 내년
+    if no_end:
+        end = None
+    return (start.isoformat() if start else ""), (end.isoformat() if end else "")
 
 
 def sa_kind(title):
@@ -218,7 +267,7 @@ def build(data, path):
                 c.alignment = Alignment(horizontal="center")
     notes = ["※ 공통 행사: 같은 유통사의 3개 점포 이상에 똑같이 올라온 행사",
              "※ 유형은 행사명 단어로 자동 분류한 것이라 틀릴 수 있음",
-             "※ 신세계아울렛 사은행사는 상세가 이미지로만 게시되어 조건 칸이 비어 있음 (링크로 확인)"]
+             "※ 신세계사이먼 사은행사는 상세가 이미지로만 게시되어 조건 칸이 비어 있음 (링크로 확인)"]
     if data.get("실패"):
         notes.append("※ 이번 주 수집 실패 점포: " + ", ".join(data["실패"]))
     ws0.append([])
