@@ -1,0 +1,41 @@
+# 접속 테스트: GitHub 서버(해외)에서 3개 사이트의 행사 데이터가 열리는지 확인
+name: 접속 테스트
+
+on:
+  workflow_dispatch:   # Actions 화면에서 버튼을 눌렀을 때만 실행
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      UA: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+    steps:
+      - name: 1. 현대아울렛 (김포점 사은행사)
+        continue-on-error: true
+        run: |
+          PAGE=$(curl -s -A "$UA" "https://www.ehyundai.com/newPortal/SN/SN_0101000.do?branchCd=B00172000&SN=1")
+          DM=$(echo "$PAGE" | grep -oE "D[0-9]{13}" | head -1)
+          echo "점포 코드 찾기: ${DM:-실패}"
+          curl -s -A "$UA" -w "\n[응답코드] %{http_code}\n" \
+            "https://www.ehyundai.com/newPortal/SN/GetCmsContentsAJX.do?apiID=ifAppHdcms012&param=mblDmCd%3D${DM}%26evntCrdTypeCd%3D02%26pageSize%3D9%26page%3D1" \
+            | grep -oE '"evntCrdNm":"[^"]*"|\[응답코드\] [0-9]+'
+
+      - name: 2. 신세계아울렛 (여주점 사은행사)
+        continue-on-error: true
+        run: |
+          curl -s -G -A "$UA" -w "\n[응답코드] %{http_code}\n" \
+            "https://www.premiumoutlets.co.kr/api/shopping-info/news-list" \
+            --data-urlencode 'q={"searchStoreCode":"01","displayType":"GIFT","language":"","currentPage":1}' \
+            --data-urlencode 'currentPage=1' --data-urlencode 'dataPerPage=12' --data-urlencode 'counter=1' \
+            | grep -oE '"title":"[^"]*"|\[응답코드\] [0-9]+'
+
+      - name: 3. 롯데아울렛 (이천점 사은행사)
+        continue-on-error: true
+        run: |
+          curl -s -A "$UA" -c jar.txt -b jar.txt -o /dev/null -w "[점포 선택 응답코드] %{http_code}\n" \
+            "https://www.lotteshopping.com/contents/shpgInfo?cstrCd=0346"
+          curl -s -A "$UA" -c jar.txt -b jar.txt -w "\n[응답코드] %{http_code}\n" \
+            -H "X-Requested-With: XMLHttpRequest" \
+            --data "cntsTpCd=C00901&page=1&size=12&totalCnt=0" \
+            "https://www.lotteshopping.com/contents/shpgInfoList" \
+            | grep -oE "'사은', '[0-9]+', '[^']*'|\[응답코드\] [0-9]+"
