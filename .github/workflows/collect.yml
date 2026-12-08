@@ -1,0 +1,29 @@
+# 행사 수집: collect.py를 실행해서 3개사 32개 점포의 사은행사·행사를 모읍니다
+name: 행사 수집
+
+on:
+  workflow_dispatch:   # 지금은 버튼으로만 실행 (매주 자동 실행은 5단계에서 추가)
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 저장소 파일 가져오기
+        uses: actions/checkout@v4
+
+      - name: 파이썬 준비
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 필요한 도구 설치
+        run: pip install requests beautifulsoup4
+
+      - name: 수집 실행
+        run: python collect.py
+
+      - name: 결과 파일 보관 (실행 화면에서 내려받기 가능)
+        uses: actions/upload-artifact@v4
+        with:
+          name: events
+          path: output/events.json
