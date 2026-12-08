@@ -9,7 +9,7 @@ import json
 import os
 import shutil
 
-from make_excel import key_points, merge, sa_kind, tag
+from make_excel import event_points, key_points, merge, sa_kind, tag
 
 BRAND_INFO = [  # (데이터 속 이름, 화면 이름, 색)
     ("현대프리미엄아울렛", "현대프리미엄", "#2f6f5e"),
@@ -185,7 +185,7 @@ if __name__ == "__main__":
         sa = r["구분"] == "사은"
         rows.append({"b": r["유통사"], "s": r["점포"], "sl": r["점포목록"], "c": r["점포수"], "k": r["구분"],
                      "title": r["행사명"], "p": r["기간"], "pl": r["장소"] if not sa else "",
-                     "d": r["상세"], "pts": key_points(r["상세"]), "l": r["링크"],
+                     "d": r["상세"], "pts": key_points(r["상세"]) if sa else (event_points(r["상세"]) or key_points(r["상세"])), "l": r["링크"],
                      "t": sa_kind(r["행사명"]) if sa else tag(r["행사명"]), "n": is_new})
 
     brands = [{"key": k, "label": lb, "color": c, "stores": stores.get(k, [])} for k, lb, c in BRAND_INFO]

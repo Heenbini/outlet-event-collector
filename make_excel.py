@@ -4,6 +4,7 @@ output/events.json → reports/아울렛행사_YYYY-MM-DD.xlsx
 - 시트: 요약 / 사은행사 / 공통 행사 / 점포별 행사
 """
 import json
+import re
 import os
 from collections import OrderedDict
 
@@ -59,6 +60,55 @@ def key_points(detail, limit=3):
         if len(out) >= limit:
             break
     return " / ".join(out)
+
+
+def event_points(detail):
+    """일반 행사 상세에서 참여 브랜드 · 할인율 · 대표 상품을 뽑아 최대 3줄로 만든다."""
+    text = detail or ""
+    if not text or text == "상세 내용은 이미지로 게시됨":
+        return ""
+    parts = [p.strip() for p in text.split(" / ")]
+    lines = []
+
+    # 참여 브랜드: '참여 브랜드 : …' 문구, 또는 현대 상세의 '브랜드 / 가격정보' 순서
+    brands = []
+    m = re.search(r"참여\s*브랜드\s*[:：]\s*([^※●/]{2,80})", text)
+    if m:
+        brands = [b.strip() for b in re.split(r"[,，ㅣ|]", m.group(1)) if b.strip()]
+    else:
+        for i, p in enumerate(parts[1:], 1):
+            prev = parts[i - 1]
+            if (p == "가격정보" and 1 < len(prev) <= 20 and prev.count(" ") <= 1 and prev not in brands
+                    and not re.search(r"\d|기간|장소|상품|정보|혜택|프로모션|만나|할인|세요|시즌|특가", prev)):
+                brands.append(prev)
+    if brands:
+        lines.append("브랜드: " + ", ".join(brands[:6]) + (" 외" if len(brands) > 6 else ""))
+
+    # 할인율: '최대 60%', 'UP TO 70%', '+20% 추가' 같은 표현
+    found = []
+    for m in re.finditer(r"(최대\s*|UP TO\s*|Up To\s*|up to\s*|\+\s*)?(\d{1,2}(?:\s*[~∼-]\s*\d{1,2})?)\s*%(\s*(?:추가\s*)?(?:할인|OFF|off|SALE))?", text):
+        t = re.sub(r"\s+", " ", m.group(0)).strip()
+        if t not in found:
+            found.append(t)
+    if found:
+        lines.append("할인: " + ", ".join(found[:4]))
+
+    # 대표 상품: '제품명 / 이름 / … / 판매가 / 가격' (현대) 또는 '이름 정가원 판매가원' (롯데)
+    items = []
+    for i, p in enumerate(parts):
+        if p == "제품명" and i + 1 < len(parts):
+            name = parts[i + 1]
+            price = next((parts[j + 1] for j in range(i + 2, min(i + 9, len(parts) - 1)) if parts[j] == "판매가"), "")
+            items.append(f"{name} {price.replace(' ', '')}".strip())
+    if not items:
+        for m in re.finditer(r"([가-힣A-Za-z][가-힣A-Za-z0-9()&\- ]{2,30}?)\s+([\d,]{4,9})\s*원\s*([\d,]{4,9})\s*원", text):
+            items.append(f"{m.group(1).strip()} {m.group(3)}원")
+    if not items:
+        for m in re.finditer(r"([가-힣A-Za-z][가-힣A-Za-z0-9()&\- ]{2,30}?)\s+([\d,]{4,9})\s*원", text):
+            items.append(f"{m.group(1).strip()} {m.group(2)}원")
+    if items:
+        lines.append("상품: " + ", ".join(items[:3]))
+    return " / ".join(lines)
 
 
 def sa_kind(title):
@@ -138,7 +188,7 @@ def build(data, path):
     ws3 = wb.create_sheet("점포별 행사")
     ws3.append(["유통사", "점포", "행사명", "기간", "장소", "유형", "핵심 내용", "상세 원문", "링크"])
     for r in sorted(ev, key=lambda r: ((BRANDS.index(r["유통사"]) if r["유통사"] in BRANDS else 99), r["점포"])):
-        ws3.append([r["유통사"], r["점포"], r["행사명"], r["기간"], r["장소"], tag(r["행사명"]), key_points(r["상세"]), r["상세"], r["링크"]])
+        ws3.append([r["유통사"], r["점포"], r["행사명"], r["기간"], r["장소"], tag(r["행사명"]), event_points(r["상세"]) or key_points(r["상세"]), r["상세"], r["링크"]])
     table(ws3, [16, 22, 40, 22, 22, 12, 40, 50, 10], "EVENTS", link_col=9)
 
     # 요약 시트 (건수는 다른 시트를 세는 수식이라 시트를 고치면 같이 바뀜)
