@@ -4,7 +4,7 @@ name: 행사 수집
 on:
   workflow_dispatch:              # Actions 화면의 버튼으로 실행
   schedule:
-    - cron: "23 22 * * 0,3,4"     # 자동 실행: 한국시간 월·목·금 오전 7시 23분 (GitHub 시간은 한국보다 9시간 느림)
+    - cron: "30 23 * * 0,4"       # 자동 실행: 한국시간 금·월 오전 8시 30분 (GitHub 시간은 한국보다 9시간 느림 → 목·일 23:30)
 
 permissions:
   contents: write                 # 만든 엑셀·웹페이지를 저장소에 저장할 수 있게 허락

@@ -1,5 +1,7 @@
 """
 output/events.json → docs/index.html (GitHub Pages로 보여줄 웹페이지)
+- 위 탭: 사은행사 / 행사
+- 유통사 버튼: 현대프리미엄 / 현대시티 / 커넥트현대 / 신세계 / 롯데프리미엄 → 누르면 점포 버튼이 나옴
 - 지난 수집(output/previous.json)과 비교해 새로 생긴 행사에 NEW 표시
 - 최신 엑셀을 docs/latest.xlsx로 복사해 다운로드 버튼 제공
 """
@@ -7,7 +9,15 @@ import json
 import os
 import shutil
 
-from make_excel import merge, tag
+from make_excel import key_points, merge, sa_kind, tag
+
+BRAND_INFO = [  # (데이터 속 이름, 화면 이름, 색)
+    ("현대프리미엄아울렛", "현대프리미엄", "#2f6f5e"),
+    ("현대시티아울렛", "현대시티", "#4f8a74"),
+    ("커넥트현대", "커넥트현대", "#3d6f9e"),
+    ("신세계아울렛", "신세계", "#b0413e"),
+    ("롯데프리미엄아울렛", "롯데프리미엄", "#c0563a"),
+]
 
 TEMPLATE = r"""<!DOCTYPE html>
 <html lang="ko">
@@ -15,101 +25,132 @@ TEMPLATE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>아울렛 행사 모아보기</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <style>
-  :root { --ink:#1d2433; --sub:#667085; --line:#e4e7ec; --bg:#f6f7f9; --navy:#1f3a5f; --new:#d92d20; }
+  :root { --ink:#191f28; --sub:#6b7684; --faint:#8b95a1; --line:#e5e8eb; --bg:#f2f4f6; --dark:#191f28; --new:#ff6b00; }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif; color:var(--ink); background:var(--bg); }
-  header { background:var(--navy); color:#fff; padding:20px 24px; }
-  header h1 { margin:0 0 6px; font-size:20px; }
-  header p { margin:0; font-size:13px; opacity:.85; }
-  main { max-width:1200px; margin:0 auto; padding:16px; }
-  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px; }
-  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
-  .card b { display:block; font-size:13px; color:var(--sub); font-weight:500; margin-bottom:4px; }
-  .card span { font-size:15px; }
-  .tabs { display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; }
-  .tabs button { border:1px solid var(--line); background:#fff; padding:8px 14px; border-radius:999px; cursor:pointer; font-size:14px; }
-  .tabs button.on { background:var(--navy); color:#fff; border-color:var(--navy); }
-  .filters { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
-  .filters select, .filters input[type=search] { padding:7px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; }
-  .filters input[type=search] { min-width:200px; flex:1; }
-  .filters label { font-size:14px; display:flex; gap:4px; align-items:center; }
-  .count { font-size:13px; color:var(--sub); margin:4px 0 8px; }
-  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; font-size:14px; }
-  th { background:#eef1f5; text-align:left; padding:9px 10px; font-weight:600; white-space:nowrap; }
-  td { padding:9px 10px; border-top:1px solid var(--line); vertical-align:top; }
-  td:last-child { white-space:nowrap; }
-  td.detail { color:var(--sub); font-size:13px; max-width:420px; }
-  .new { display:inline-block; background:var(--new); color:#fff; font-size:11px; font-weight:700; padding:1px 6px; border-radius:4px; margin-right:6px; vertical-align:middle; }
-  .chip { display:inline-block; background:#eef1f5; border-radius:4px; padding:1px 6px; font-size:12px; }
-  a { color:#175cd3; }
-  .dl { display:inline-block; background:#fff; color:var(--navy); padding:6px 12px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:600; margin-top:10px; }
-  @media (max-width:700px) { .hide-m { display:none; } td.detail { max-width:none; } }
+  body { margin:0; font-family:Pretendard,-apple-system,"Malgun Gothic",sans-serif; color:var(--ink); background:var(--bg); -webkit-font-smoothing:antialiased; }
+  header { background:var(--dark); color:#fff; }
+  .top { max-width:960px; margin:0 auto; padding:18px 16px 0; display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+  .top h1 { margin:0; font-size:19px; font-weight:700; letter-spacing:-.3px; }
+  .top p { margin:4px 0 0; font-size:12.5px; color:#b0b8c1; }
+  .dl { flex:none; color:#fff; border:1px solid #4e5968; padding:6px 11px; border-radius:8px; text-decoration:none; font-size:12.5px; }
+  .tabs { max-width:960px; margin:12px auto 0; padding:0 16px; display:flex; gap:22px; }
+  .tabs button { background:none; border:0; color:#8b95a1; font:inherit; font-size:16px; font-weight:600; padding:10px 0 12px; border-bottom:3px solid transparent; cursor:pointer; }
+  .tabs button.on { color:#fff; border-bottom-color:var(--new); }
+  .tabs .n { font-size:12px; margin-left:4px; color:inherit; opacity:.8; }
+  main { max-width:960px; margin:0 auto; padding:14px 16px 40px; }
+  .row { display:flex; gap:6px; overflow-x:auto; padding-bottom:2px; margin-bottom:8px; scrollbar-width:none; }
+  .row::-webkit-scrollbar { display:none; }
+  .chip { flex:none; border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:7px 13px; font:inherit; font-size:14px; cursor:pointer; white-space:nowrap; }
+  .chip .c { color:var(--faint); font-size:12px; margin-left:3px; }
+  .chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .chip.on .c { color:#d1d6db; }
+  .chip.brand.on { background:var(--bc); border-color:var(--bc); }
+  .chip.small { padding:5px 11px; font-size:13px; }
+  .tools { display:flex; gap:8px; align-items:center; margin:4px 0 12px; }
+  .tools input[type=search] { flex:1; border:1px solid var(--line); border-radius:10px; padding:9px 12px; font:inherit; font-size:14px; background:#fff; }
+  .toggle { flex:none; font-size:13.5px; display:flex; align-items:center; gap:5px; color:var(--sub); }
+  .count { font-size:13px; color:var(--sub); margin:0 2px 8px; }
+  .card { position:relative; background:#fff; border-radius:12px; padding:14px 16px 14px 18px; margin-bottom:8px; overflow:hidden; }
+  .card::before { content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--bc); }
+  .meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12.5px; color:var(--sub); margin-bottom:5px; }
+  .badge { font-size:11.5px; font-weight:600; padding:2px 7px; border-radius:5px; background:#f2f4f6; color:var(--sub); }
+  .badge.b { background:color-mix(in srgb, var(--bc) 12%, white); color:var(--bc); }
+  .badge.new { background:var(--new); color:#fff; }
+  .title { font-size:15.5px; font-weight:600; line-height:1.4; letter-spacing:-.2px; }
+  .period { font-size:13px; color:var(--sub); margin-top:3px; }
+  .points { margin:8px 0 0; padding:0; list-style:none; font-size:13.5px; line-height:1.5; }
+  .points li { padding-left:12px; position:relative; }
+  .points li::before { content:""; position:absolute; left:2px; top:.62em; width:4px; height:4px; border-radius:50%; background:var(--bc); }
+  details { margin-top:8px; font-size:12.5px; color:var(--sub); line-height:1.55; }
+  summary { cursor:pointer; color:var(--faint); }
+  .go { position:absolute; right:14px; top:13px; font-size:12.5px; color:#3182f6; text-decoration:none; }
+  .card .title { padding-right:40px; }
+  .empty { text-align:center; color:var(--sub); padding:40px 0; }
+  .note { font-size:12px; color:var(--faint); margin-top:18px; line-height:1.6; }
 </style>
 </head>
 <body>
 <header>
-  <h1>아울렛 사은행사·행사 모아보기</h1>
-  <p>현대아울렛 · 커넥트현대 · 신세계아울렛 · 롯데프리미엄아울렛 (21개점) / 수집일 <b id="date"></b> / 각 사 공식 홈페이지 기준</p>
-  <a class="dl" href="latest.xlsx">엑셀 내려받기</a>
+  <div class="top">
+    <div>
+      <h1>아울렛 사은행사 · 행사 모아보기</h1>
+      <p>__DATE__ 수집 · 각 사 공식 홈페이지 기준 · 매주 금·월 오전 8시 30분 업데이트</p>
+    </div>
+    <a class="dl" href="latest.xlsx">엑셀 받기</a>
+  </div>
+  <div class="tabs" id="tabs"></div>
 </header>
 <main>
-  <div class="cards" id="cards"></div>
-  <div class="tabs" id="tabs"></div>
-  <div class="filters">
-    <select id="fBrand"><option value="">전체 유통사</option></select>
-    <select id="fStore"><option value="">전체 점포</option></select>
-    <select id="fType"><option value="">전체 유형</option></select>
-    <input type="search" id="fText" placeholder="행사명·브랜드 검색">
-    <label><input type="checkbox" id="fNew"> 새 행사만</label>
+  <div class="row" id="brands"></div>
+  <div class="row" id="stores"></div>
+  <div class="row" id="subs"></div>
+  <div class="tools">
+    <input type="search" id="q" placeholder="행사명 · 브랜드 검색">
+    <label class="toggle"><input type="checkbox" id="onlyNew"> 새 행사만</label>
   </div>
   <div class="count" id="count"></div>
-  <table><thead id="thead"></thead><tbody id="tbody"></tbody></table>
+  <div id="list"></div>
+  <p class="note">※ 여러 점포에 똑같이 올라온 행사는 한 장으로 합쳤어요. · 신세계 사은행사는 상세가 이미지로만 게시되어 '원문'에서 확인해야 해요. · 분류와 핵심 조건은 자동으로 뽑은 것이라 틀릴 수 있어요.</p>
 </main>
 <script>
-const DATA = __DATA__;
-const TABS = [["사은","사은행사"],["공통","공통 행사 (3개점 이상)"],["행사","점포별 행사"]];
-let tab = "사은";
+const D = __DATA__;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-$("date").textContent = DATA.date;
+const color = Object.fromEntries(D.brands.map(b => [b.key, b.color]));
+const label = Object.fromEntries(D.brands.map(b => [b.key, b.label]));
+const S = { tab:"사은", brand:"", store:"", sub:"", q:"", onlyNew:false };
 
-const brands = [...new Set(DATA.rows.map(r => r.b))];
-$("cards").innerHTML = brands.map(b => {
-  const rs = DATA.rows.filter(r => r.b === b);
-  const sa = rs.filter(r => r.k === "사은").length, ev = rs.filter(r => r.k === "행사").length, nw = rs.filter(r => r.n).length;
-  return `<div class="card"><b>${esc(b)}</b><span>사은 ${sa} · 행사 ${ev}${nw ? ` · <span style="color:var(--new)">NEW ${nw}</span>` : ""}</span></div>`;
-}).join("");
-$("tabs").innerHTML = TABS.map(([k, l]) => `<button data-k="${k}">${l}</button>`).join("");
-$("tabs").onclick = e => { if (e.target.dataset.k) { tab = e.target.dataset.k; render(); } };
-brands.forEach(b => $("fBrand").add(new Option(b, b)));
-[...new Set(DATA.rows.map(r => r.t))].sort().forEach(t => $("fType").add(new Option(t, t)));
-function fillStores() {
-  const b = $("fBrand").value, cur = $("fStore").value;
-  const stores = [...new Set(DATA.rows.filter(r => !b || r.b === b).flatMap(r => r.sl))].sort();
-  $("fStore").innerHTML = '<option value="">전체 점포</option>' + stores.map(s => `<option>${esc(s)}</option>`).join("");
-  if (stores.includes(cur)) $("fStore").value = cur;
+const inTab = r => r.k === S.tab;
+const pass = (r, skip) => inTab(r)
+  && (skip === "brand" || !S.brand || r.b === S.brand)
+  && (skip === "store" || !S.store || r.sl.includes(S.store) || (r.s === "전점" && r.b === S.brand))
+  && (skip === "sub" || !S.sub || (S.sub === "공통" ? r.c >= 3 : r.t === S.sub))
+  && (!S.onlyNew || r.n)
+  && (!S.q || (r.title + " " + r.d + " " + r.s).toLowerCase().includes(S.q));
+const n = f => D.rows.filter(f).length;
+
+function chips(el, items, cur, key, cls = "") {
+  $(el).innerHTML = items.map(([v, txt, c, bc]) =>
+    `<button class="chip ${cls} ${cur === v ? "on" : ""}" data-v="${esc(v)}" style="--bc:${bc || "#191f28"}">${esc(txt)}${c !== null ? `<span class="c">${c}</span>` : ""}</button>`).join("");
+  $(el).onclick = e => { const b = e.target.closest("button"); if (!b) return; S[key] = b.dataset.v; if (key === "brand") S.store = ""; render(); };
 }
-["fBrand","fStore","fType","fText","fNew"].forEach(id => $(id).addEventListener("input", () => { if (id === "fBrand") fillStores(); render(); }));
 
 function render() {
-  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.k === tab));
-  const b = $("fBrand").value, s = $("fStore").value, t = $("fType").value, q = $("fText").value.trim().toLowerCase(), onlyNew = $("fNew").checked;
-  let rs = DATA.rows.filter(r => tab === "사은" ? r.k === "사은" : tab === "공통" ? (r.k === "행사" && r.c >= 3) : r.k === "행사");
-  rs = rs.filter(r => (!b || r.b === b) && (!s || r.sl.includes(s) || r.s === "전점") && (!t || r.t === t) && (!onlyNew || r.n)
-                   && (!q || (r.title + " " + r.d + " " + r.p).toLowerCase().includes(q)));
-  $("count").textContent = `${rs.length}건`;
-  const head = tab === "사은" ? ["유통사","점포","행사명","기간","상세(조건·증정품)",""] : ["유통사","점포","행사명","기간","장소","유형",""];
-  $("thead").innerHTML = "<tr>" + head.map((h, i) => `<th class="${(tab === "사은" && i === 4) || (tab !== "사은" && i === 4) ? "hide-m" : ""}">${h}</th>`).join("") + "</tr>";
-  $("tbody").innerHTML = rs.map(r => {
-    const title = (r.n ? '<span class="new">NEW</span>' : "") + esc(r.title);
-    const link = r.l ? `<a href="${esc(r.l)}" target="_blank" rel="noopener">보기</a>` : "";
-    return tab === "사은"
-      ? `<tr><td>${esc(r.b)}</td><td>${esc(r.s)}</td><td>${title}</td><td>${esc(r.p)}</td><td class="detail hide-m">${esc(r.d)}</td><td>${link}</td></tr>`
-      : `<tr><td>${esc(r.b)}</td><td>${esc(r.s)}</td><td>${title}</td><td>${esc(r.p)}</td><td class="hide-m">${esc(r.pl)}</td><td><span class="chip">${esc(r.t)}</span></td><td>${link}</td></tr>`;
-  }).join("") || `<tr><td colspan="7" style="color:var(--sub)">조건에 맞는 행사가 없습니다.</td></tr>`;
+  $("tabs").innerHTML = [["사은","사은행사"],["행사","행사"]].map(([k, t]) =>
+    `<button data-k="${k}" class="${S.tab === k ? "on" : ""}">${t}<span class="n">${n(r => r.k === k)}</span></button>`).join("");
+  $("tabs").onclick = e => { const b = e.target.closest("button"); if (!b) return; S.tab = b.dataset.k; S.sub = ""; render(); };
+
+  chips("brands", [["", "전체", n(r => pass(r, "brand")), null],
+    ...D.brands.map(b => [b.key, b.label, n(r => r.b === b.key && pass(r, "brand")), b.color])], S.brand, "brand", "brand");
+
+  if (S.brand) {
+    const stores = D.brands.find(b => b.key === S.brand).stores;
+    chips("stores", [["", "전 점포", null, null], ...stores.map(s => [s, s, null, null])], S.store, "store", "small");
+  } else $("stores").innerHTML = "";
+
+  const subs = S.tab === "사은" ? ["사은", "카드혜택", "안내"] : ["공통", "대형행사", "팝업", "시즌오프", "아우터·방한", "할인·특가", "F&B", "체험·이벤트", "기타"];
+  chips("subs", [["", "전체 분류", null, null], ...subs.map(s => [s, s === "공통" ? "여러 점포 공통" : s, n(r => pass(r, "sub") && (s === "공통" ? r.c >= 3 : r.t === s)), null])
+    .filter(x => x[2] > 0 || S.sub === x[0])], S.sub, "sub", "small");
+
+  const rows = D.rows.filter(r => pass(r));
+  $("count").textContent = `${rows.length}건`;
+  $("list").innerHTML = rows.map(r => {
+    const bc = color[r.b];
+    const pts = (r.pts || "").split(" / ").filter(Boolean);
+    return `<div class="card" style="--bc:${bc}">
+      <div class="meta">${r.n ? '<span class="badge new">NEW</span>' : ""}<span class="badge b">${esc(label[r.b])}</span><span>${esc(r.s)}</span><span class="badge">${esc(r.t)}</span></div>
+      <div class="title">${esc(r.title)}</div>
+      <div class="period">${esc(r.p)}${r.pl ? " · " + esc(r.pl) : ""}</div>
+      ${pts.length ? `<ul class="points">${pts.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+      ${r.d && r.k === "사은" ? `<details><summary>상세 내용</summary>${esc(r.d)}</details>` : ""}
+      ${r.l ? `<a class="go" href="${esc(r.l)}" target="_blank" rel="noopener">원문 ›</a>` : ""}
+    </div>`;
+  }).join("") || `<div class="empty">조건에 맞는 행사가 없어요.</div>`;
 }
-fillStores();
+$("q").addEventListener("input", e => { S.q = e.target.value.trim().toLowerCase(); render(); });
+$("onlyNew").addEventListener("change", e => { S.onlyNew = e.target.checked; render(); });
 render();
 </script>
 </body>
@@ -117,8 +158,13 @@ render();
 """
 
 
+def group(brand):
+    """NEW 비교용: 예전 이름(현대아울렛 등)과 새 이름을 같은 묶음으로 본다."""
+    return brand[:2]
+
+
 def key(r):
-    return (r["유통사"], r["점포"], r["구분"], r["행사명"])
+    return (group(r["유통사"]), r["점포"], r["구분"], r["행사명"])
 
 
 if __name__ == "__main__":
@@ -130,17 +176,24 @@ if __name__ == "__main__":
             old_keys = {key(r) for r in json.load(f).get("행사", [])}
     new_keys = {key(r) for r in data["행사"] if old_keys and key(r) not in old_keys}
 
-    rows = []
+    rows, stores = [], {b[0]: [] for b in BRAND_INFO}
+    for r in data["행사"]:
+        if r["점포"] != "전점" and r["점포"] not in stores.setdefault(r["유통사"], []):
+            stores[r["유통사"]].append(r["점포"])
     for r in merge(data["행사"]):
-        is_new = any((r["유통사"], s, r["구분"], r["행사명"]) in new_keys for s in r["점포목록"])
+        is_new = any((group(r["유통사"]), s, r["구분"], r["행사명"]) in new_keys for s in r["점포목록"])
+        sa = r["구분"] == "사은"
         rows.append({"b": r["유통사"], "s": r["점포"], "sl": r["점포목록"], "c": r["점포수"], "k": r["구분"],
-                     "title": r["행사명"], "p": r["기간"], "pl": r["장소"], "d": r["상세"], "l": r["링크"],
-                     "t": tag(r["행사명"]), "n": is_new})
+                     "title": r["행사명"], "p": r["기간"], "pl": r["장소"] if not sa else "",
+                     "d": r["상세"], "pts": key_points(r["상세"]) if sa else "", "l": r["링크"],
+                     "t": sa_kind(r["행사명"]) if sa else tag(r["행사명"]), "n": is_new})
 
-    payload = json.dumps({"date": data["수집일"], "rows": rows}, ensure_ascii=False).replace("</", "<\\/")
+    brands = [{"key": k, "label": lb, "color": c, "stores": stores.get(k, [])} for k, lb, c in BRAND_INFO]
+    payload = json.dumps({"brands": brands, "rows": rows}, ensure_ascii=False).replace("</", "<\\/")
     os.makedirs("docs", exist_ok=True)
+    html = TEMPLATE.replace("__DATA__", payload).replace("__DATE__", data["수집일"])
     with open("docs/index.html", "w", encoding="utf-8") as f:
-        f.write(TEMPLATE.replace("__DATA__", payload))
+        f.write(html)
     xlsx = f"reports/아울렛행사_{data['수집일']}.xlsx"
     if os.path.exists(xlsx):
         shutil.copy(xlsx, "docs/latest.xlsx")

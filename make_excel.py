@@ -21,7 +21,7 @@ SIDE = Side(style="thin", color="D0D5DD")
 BORDER = Border(left=SIDE, right=SIDE, top=SIDE, bottom=SIDE)
 WRAP = Alignment(wrap_text=True, vertical="top")
 
-STORE_COUNT = {"현대아울렛": 8, "커넥트현대": 2, "신세계아울렛": 5, "롯데아울렛": 6}
+STORE_COUNT = {"현대프리미엄아울렛": 4, "현대시티아울렛": 4, "커넥트현대": 2, "신세계아울렛": 5, "롯데프리미엄아울렛": 6}
 BRANDS = list(STORE_COUNT)
 
 
@@ -38,6 +38,37 @@ def tag(title):
         if any(k in t for k in kws):
             return name
     return "기타"
+
+
+POINT_WORDS = ["만원", "만 원", "이상", "증정", "드립니다", "적립", "할인", "캐시백", "%", "무이자", "리워드", "상품권", "포인트"]
+SKIP_WORDS = ["유의사항", "불가", "제외", "문의", "한정수량", "소진 시 조기", "반납", "영수증에 한", "중복"]
+
+
+def key_points(detail, limit=3):
+    """상세 원문에서 금액 조건·증정 내용이 들어간 문장만 최대 3개 뽑는다."""
+    out = []
+    text = (detail or "")
+    for mark in ["사은종료", "●", "※", "★", "ㆍ"]:
+        text = text.replace(mark, " / ")
+    for part in text.split(" / "):
+        p = part.strip(" ·-*")
+        if len(p) < 4 or len(p) > 80:
+            continue
+        if any(w in p for w in POINT_WORDS) and not any(w in p for w in SKIP_WORDS) and p not in out:
+            out.append(p)
+        if len(out) >= limit:
+            break
+    return " / ".join(out)
+
+
+def sa_kind(title):
+    """사은행사를 사은(증정) / 카드혜택 / 안내로 나눈다."""
+    if any(w in title for w in ["기준", "제외", "장소 소개", "프로그램", "안내"]) and "%" not in title:
+        if not any(w in title for w in ["무이자", "캐시백"]):
+            return "안내"
+    if any(w in title for w in ["무이자", "캐시백", "제휴카드", "거스름돈", "카드는"]):
+        return "카드혜택"
+    return "사은"
 
 
 def merge(rows):
@@ -93,22 +124,22 @@ def build(data, path):
     ws0.title = "요약"
 
     ws1 = wb.create_sheet("사은행사")
-    ws1.append(["유통사", "점포", "행사명", "기간", "장소/참여방법", "상세(조건·증정품)", "링크"])
-    for r in sorted(sa, key=lambda r: (BRANDS.index(r["유통사"]), r["점포수"] < 3, r["점포"])):
-        ws1.append([r["유통사"], r["점포"], r["행사명"], r["기간"], r["장소"], r["상세"], r["링크"]])
-    table(ws1, [12, 22, 38, 24, 26, 70, 10], "SA", link_col=7)
+    ws1.append(["유통사", "분류", "점포", "행사명", "기간", "장소/참여방법", "핵심 조건·혜택", "상세 원문", "링크"])
+    for r in sorted(sa, key=lambda r: ((BRANDS.index(r["유통사"]) if r["유통사"] in BRANDS else 99), ["사은", "카드혜택", "안내"].index(sa_kind(r["행사명"])), r["점포"])):
+        ws1.append([r["유통사"], sa_kind(r["행사명"]), r["점포"], r["행사명"], r["기간"], r["장소"], key_points(r["상세"]), r["상세"], r["링크"]])
+    table(ws1, [16, 10, 22, 38, 24, 24, 46, 60, 10], "SA", link_col=9)
 
     ws2 = wb.create_sheet("공통 행사")
     ws2.append(["유통사", "점포 수", "점포", "행사명", "기간", "유형"])
-    for r in sorted(common, key=lambda r: (BRANDS.index(r["유통사"]), -r["점포수"])):
+    for r in sorted(common, key=lambda r: ((BRANDS.index(r["유통사"]) if r["유통사"] in BRANDS else 99), -r["점포수"])):
         ws2.append([r["유통사"], r["점포수"], r["점포"], r["행사명"], r["기간"], tag(r["행사명"])])
-    table(ws2, [12, 8, 40, 44, 26, 12], "COMMON")
+    table(ws2, [16, 8, 40, 44, 26, 12], "COMMON")
 
     ws3 = wb.create_sheet("점포별 행사")
     ws3.append(["유통사", "점포", "행사명", "기간", "장소", "유형", "링크"])
-    for r in sorted(ev, key=lambda r: (BRANDS.index(r["유통사"]), r["점포"])):
+    for r in sorted(ev, key=lambda r: ((BRANDS.index(r["유통사"]) if r["유통사"] in BRANDS else 99), r["점포"])):
         ws3.append([r["유통사"], r["점포"], r["행사명"], r["기간"], r["장소"], tag(r["행사명"]), r["링크"]])
-    table(ws3, [12, 22, 46, 24, 26, 12, 10], "EVENTS", link_col=7)
+    table(ws3, [16, 22, 46, 24, 26, 12, 10], "EVENTS", link_col=7)
 
     # 요약 시트 (건수는 다른 시트를 세는 수식이라 시트를 고치면 같이 바뀜)
     ws0["A1"] = "아울렛 사은행사·행사 주간 수집"
