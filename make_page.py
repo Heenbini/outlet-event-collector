@@ -34,6 +34,10 @@ TEMPLATE = r"""<!DOCTYPE html>
   .top { max-width:960px; margin:0 auto; padding:18px 16px 0; display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
   .top h1 { margin:0; font-size:19px; font-weight:700; letter-spacing:-.3px; }
   .top p { margin:4px 0 0; font-size:12.5px; color:#b0b8c1; }
+  .hd-right { flex:none; display:flex; gap:6px; align-items:center; }
+  .hd-right select { background:#2b3340; color:#fff; border:1px solid #4e5968; border-radius:8px; padding:6px 8px; font:inherit; font-size:12.5px; }
+  .past { display:none; background:#fff4e5; color:#8a4b00; border-radius:10px; padding:10px 14px; font-size:13.5px; margin-bottom:12px; }
+  .past button { margin-left:8px; border:0; background:#8a4b00; color:#fff; border-radius:6px; padding:4px 10px; font:inherit; font-size:12.5px; cursor:pointer; }
   .dl { flex:none; color:#fff; border:1px solid #4e5968; padding:6px 11px; border-radius:8px; text-decoration:none; font-size:12.5px; }
   .tabs { max-width:960px; margin:12px auto 0; padding:0 16px; display:flex; gap:22px; }
   .tabs button { background:none; border:0; color:#8b95a1; font:inherit; font-size:16px; font-weight:600; padding:10px 0 12px; border-bottom:3px solid transparent; cursor:pointer; }
@@ -82,13 +86,17 @@ TEMPLATE = r"""<!DOCTYPE html>
   <div class="top">
     <div>
       <h1>아울렛 사은행사 · 행사 모아보기</h1>
-      <p>__DATE__ 수집 · 각 사 공식 홈페이지 기준 · 매주 금·월 오전 8시 30분 업데이트</p>
+      <p><span id="dateText">__DATE__</span> 수집 · 각 사 공식 홈페이지 기준 · 매주 금·월 오전 8시 30분 업데이트</p>
     </div>
-    <a class="dl" href="latest.xlsx">엑셀 받기</a>
+    <div class="hd-right">
+      <select id="datePick" title="수집일 선택"></select>
+      <a class="dl" id="dl" href="latest.xlsx">엑셀 받기</a>
+    </div>
   </div>
   <div class="tabs" id="tabs"></div>
 </header>
 <main>
+  <div class="past" id="past"></div>
   <div class="row" id="brands"></div>
   <div class="row" id="stores"></div>
   <div class="row" id="subs"></div>
@@ -102,11 +110,29 @@ TEMPLATE = r"""<!DOCTYPE html>
   <p class="note">※ 여러 점포에 똑같이 올라온 행사는 한 장으로 합쳤어요. · 신세계는 상세가 대부분 이미지로만 게시되어 '원문'에서 확인해야 해요. · 기간 검색은 행사 기간이 고른 날짜와 겹치는 행사를 보여줘요(끝나는 날이 정해지지 않은 행사는 항상 포함). · 지난 수집 기록은 저장소에 날짜별로 계속 보관돼요. · 분류와 핵심 조건은 자동으로 뽑은 것이라 틀릴 수 있어요.</p>
 </main>
 <script>
-const D = __DATA__;
+let D = __DATA__;
+const DATES = D.dates, LATEST = D.date;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const color = Object.fromEntries(D.brands.map(b => [b.key, b.color]));
 const label = Object.fromEntries(D.brands.map(b => [b.key, b.label]));
+const WD = "일월화수목금토";
+const dLabel = d => { const x = new Date(d + "T00:00:00"); return `${d.slice(5).replace("-", "/")}(${WD[x.getDay()]})`; };
+$("datePick").innerHTML = DATES.map((x, i) => `<option value="${x.date}">${dLabel(x.date)}${i === 0 ? " 최신" : ""}</option>`).join("");
+async function loadDate(d) {
+  if (d !== D.date) D = d === LATEST && window.__latest ? window.__latest : await (await fetch(`data/${d}.json`)).json();
+  $("datePick").value = d;
+  $("dateText").textContent = d;
+  const info = DATES.find(x => x.date === d);
+  $("dl").href = d === LATEST ? "latest.xlsx" : `xlsx/${d}.xlsx`;
+  $("dl").style.display = info && info.xlsx ? "" : "none";
+  $("past").style.display = d === LATEST ? "none" : "block";
+  $("past").innerHTML = d === LATEST ? "" : `${dLabel(d)}에 수집한 지난 기록을 보고 있어요. 원문 링크는 이미 사라졌을 수 있지만, 아래 내용은 수집 당시 그대로예요.<button id="toLatest">최신으로</button>`;
+  if (d !== LATEST) $("toLatest").onclick = () => loadDate(LATEST);
+  S.brand = S.store = S.sub = ""; render();
+}
+window.__latest = D;
+$("datePick").onchange = e => loadDate(e.target.value);
 const S = { tab:"사은", brand:"", store:"", sub:"", q:"", onlyNew:false, from:"", to:"", range:"" };
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
@@ -183,44 +209,79 @@ render();
 """
 
 
-def group(brand):
-    """NEW 비교용: 예전 이름(현대아울렛 등)과 새 이름을 같은 묶음으로 본다."""
-    return brand[:2]
+PREMIUM = {"김포점", "송도점", "대전점", "SPACE1"}
+
+
+def normalize(r):
+    """예전 기록의 유통사 이름을 지금 이름으로 맞춘다."""
+    b = r["유통사"]
+    if b == "현대아울렛":
+        r["유통사"] = "현대프리미엄아울렛" if r["점포"] in PREMIUM else "현대시티아울렛"
+    elif b == "신세계아울렛":
+        r["유통사"] = "신세계사이먼"
+    elif b == "롯데아울렛":
+        r["유통사"] = "롯데프리미엄아울렛"
+    return r
 
 
 def key(r):
-    return (group(r["유통사"]), r["점포"], r["구분"], r["행사명"])
+    return (r["유통사"][:2], r["점포"], r["구분"], r["행사명"])
 
 
-if __name__ == "__main__":
-    with open("output/events.json", encoding="utf-8") as f:
-        data = json.load(f)
-    old_keys = set()
-    if os.path.exists("output/previous.json"):
-        with open("output/previous.json", encoding="utf-8") as f:
-            old_keys = {key(r) for r in json.load(f).get("행사", [])}
-    new_keys = {key(r) for r in data["행사"] if old_keys and key(r) not in old_keys}
+def build_payload(data, prev):
+    """한 번의 수집 결과를 웹페이지용 데이터로 만든다. prev(직전 수집)에 없던 행사는 NEW."""
+    events = [normalize(dict(r)) for r in data["행사"]]
+    old_keys = {key(normalize(dict(r))) for r in prev["행사"]} if prev else set()
+    new_keys = {key(r) for r in events if old_keys and key(r) not in old_keys}
 
     rows, stores = [], {b[0]: [] for b in BRAND_INFO}
-    for r in data["행사"]:
+    for r in events:
         if r["점포"] != "전점" and r["점포"] not in stores.setdefault(r["유통사"], []):
             stores[r["유통사"]].append(r["점포"])
-    for r in merge(data["행사"]):
-        is_new = any((group(r["유통사"]), s, r["구분"], r["행사명"]) in new_keys for s in r["점포목록"])
+    for r in merge(events):
+        is_new = any((r["유통사"][:2], s, r["구분"], r["행사명"]) in new_keys for s in r["점포목록"])
         sa = r["구분"] == "사은"
         sd, ed = parse_period(r["기간"], data["수집일"])
         rows.append({"sd": sd, "ed": ed, "b": r["유통사"], "s": r["점포"], "sl": r["점포목록"], "c": r["점포수"], "k": r["구분"],
                      "title": r["행사명"], "p": r["기간"], "pl": r["장소"] if not sa else "",
-                     "d": r["상세"], "pts": key_points(r["상세"]) if sa else (event_points(r["상세"]) or key_points(r["상세"])), "l": r["링크"],
-                     "t": sa_kind(r["행사명"]) if sa else tag(r["행사명"]), "n": is_new})
-
+                     "d": r["상세"], "pts": key_points(r["상세"]) if sa else (event_points(r["상세"]) or key_points(r["상세"])),
+                     "l": r["링크"], "t": sa_kind(r["행사명"]) if sa else tag(r["행사명"]), "n": is_new})
     brands = [{"key": k, "label": lb, "color": c, "fg": fg, "stores": stores.get(k, [])} for k, lb, c, fg in BRAND_INFO]
-    payload = json.dumps({"brands": brands, "rows": rows}, ensure_ascii=False).replace("</", "<\\/")
-    os.makedirs("docs", exist_ok=True)
-    html = TEMPLATE.replace("__DATA__", payload).replace("__DATE__", data["수집일"])
+    return {"date": data["수집일"], "brands": brands, "rows": rows, "new": len(new_keys)}
+
+
+if __name__ == "__main__":
+    # 날짜별 기록(output/history)을 모두 읽어 날짜마다 웹용 데이터를 만든다
+    history = {}
+    if os.path.isdir("output/history"):
+        for name in sorted(os.listdir("output/history")):
+            if name.endswith(".json"):
+                with open(f"output/history/{name}", encoding="utf-8") as f:
+                    history[name[:-5]] = json.load(f)
+    with open("output/events.json", encoding="utf-8") as f:
+        latest = json.load(f)
+    history[latest["수집일"]] = latest
+
+    os.makedirs("docs/data", exist_ok=True)
+    os.makedirs("docs/xlsx", exist_ok=True)
+    dates, prev, payloads = [], None, {}
+    for d in sorted(history):
+        payloads[d] = build_payload(history[d], prev)
+        prev = history[d]
+        with open(f"docs/data/{d}.json", "w", encoding="utf-8") as f:
+            json.dump(payloads[d], f, ensure_ascii=False)
+        xlsx = f"reports/아울렛행사_{d}.xlsx"
+        has_xlsx = os.path.exists(xlsx)
+        if has_xlsx:
+            shutil.copy(xlsx, f"docs/xlsx/{d}.xlsx")
+        dates.append({"date": d, "xlsx": has_xlsx})
+    dates.reverse()  # 최신이 위로
+
+    cur = payloads[latest["수집일"]]
+    payload = json.dumps(dict(cur, dates=dates), ensure_ascii=False).replace("</", "<\\/")
+    html = TEMPLATE.replace("__DATA__", payload).replace("__DATE__", cur["date"])
     with open("docs/index.html", "w", encoding="utf-8") as f:
         f.write(html)
-    xlsx = f"reports/아울렛행사_{data['수집일']}.xlsx"
-    if os.path.exists(xlsx):
-        shutil.copy(xlsx, "docs/latest.xlsx")
-    print("페이지 저장: docs/index.html", f"(NEW {len(new_keys)}건)")
+    if os.path.exists(f"docs/xlsx/{cur['date']}.xlsx"):
+        shutil.copy(f"docs/xlsx/{cur['date']}.xlsx", "docs/latest.xlsx")
+    print("페이지 저장: docs/index.html", f"(기록 {len(dates)}회, 최신 NEW {cur['new']}건)")
