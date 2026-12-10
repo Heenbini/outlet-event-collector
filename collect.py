@@ -258,7 +258,7 @@ if __name__ == "__main__":
         fn()
         print(f"[{name}] {len(rows) - before}건 수집")
     os.makedirs("output", exist_ok=True)
-    result = {"수집일": str(TODAY), "실패": problems, "행사": rows}
+    result = {"수집일": str(TODAY), "수집시각": datetime.now(KST).strftime("%H:%M"), "실패": problems, "행사": rows}
     with open("output/events.json", "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=1)
     # 날짜별 기록은 지우지 않고 계속 쌓아 둠 (원문 페이지가 사라져도 내용이 남도록)

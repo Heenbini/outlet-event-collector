@@ -31,11 +31,19 @@ TEMPLATE = r"""<!DOCTYPE html>
   * { box-sizing:border-box; }
   body { margin:0; font-family:Pretendard,-apple-system,"Malgun Gothic",sans-serif; color:var(--ink); background:var(--bg); -webkit-font-smoothing:antialiased; }
   header { background:var(--dark); color:#fff; }
-  .top { max-width:960px; margin:0 auto; padding:18px 16px 0; display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+  .top { max-width:960px; margin:0 auto; padding:18px 16px 0; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:12px; }
   .top h1 { margin:0; font-size:19px; font-weight:700; letter-spacing:-.3px; }
   .top p { margin:4px 0 0; font-size:12.5px; color:#b0b8c1; }
   .hd-right { flex:none; display:flex; gap:6px; align-items:center; }
   .hd-right select { background:#2b3340; color:#fff; border:1px solid #4e5968; border-radius:8px; padding:6px 8px; font:inherit; font-size:12.5px; }
+  .run { background:var(--new); border-color:var(--new); cursor:pointer; font:inherit; font-size:12.5px; }
+  .run:disabled { opacity:.6; cursor:default; }
+  .runbox { display:none; background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; font-size:13.5px; line-height:1.6; margin-bottom:12px; }
+  .runbox input { width:100%; border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; font-size:13px; margin:8px 0; }
+  .runbox .btns { display:flex; gap:6px; flex-wrap:wrap; }
+  .runbox button { border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 12px; font:inherit; font-size:13px; cursor:pointer; }
+  .runbox button.main { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .runbox .muted { color:var(--sub); font-size:12.5px; }
   .past { display:none; background:#fff4e5; color:#8a4b00; border-radius:10px; padding:10px 14px; font-size:13.5px; margin-bottom:12px; }
   .past button { margin-left:8px; border:0; background:#8a4b00; color:#fff; border-radius:6px; padding:4px 10px; font:inherit; font-size:12.5px; cursor:pointer; }
   .dl { flex:none; color:#fff; border:1px solid #4e5968; padding:6px 11px; border-radius:8px; text-decoration:none; font-size:12.5px; }
@@ -91,11 +99,13 @@ TEMPLATE = r"""<!DOCTYPE html>
     <div class="hd-right">
       <select id="datePick" title="수집일 선택"></select>
       <a class="dl" id="dl" href="latest.xlsx">엑셀 받기</a>
+      <button class="dl run" id="runBtn" type="button">지금 수집</button>
     </div>
   </div>
   <div class="tabs" id="tabs"></div>
 </header>
 <main>
+  <div class="runbox" id="runbox"></div>
   <div class="past" id="past"></div>
   <div class="row" id="brands"></div>
   <div class="row" id="stores"></div>
@@ -107,7 +117,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   </div>
   <div class="count" id="count"></div>
   <div id="list"></div>
-  <p class="note">※ 여러 점포에 똑같이 올라온 행사는 한 장으로 합쳤어요. · 신세계는 상세가 대부분 이미지로만 게시되어 '원문'에서 확인해야 해요. · 기간 검색은 행사 기간이 고른 날짜와 겹치는 행사를 보여줘요(끝나는 날이 정해지지 않은 행사는 항상 포함). · 지난 수집 기록은 저장소에 날짜별로 계속 보관돼요. · 분류와 핵심 조건은 자동으로 뽑은 것이라 틀릴 수 있어요.</p>
+  <p class="note">※ 여러 점포에 똑같이 올라온 행사는 한 장으로 합쳤어요. · 신세계는 상세가 대부분 이미지로만 게시되어 '원문'에서 확인해야 해요. · 기간 검색은 행사 기간이 고른 날짜와 겹치는 행사를 보여줘요(끝나는 날이 정해지지 않은 행사는 항상 포함). · 지난 수집 기록은 저장소에 날짜별로 계속 보관돼요(같은 날 여러 번 수집하면 마지막 것만 남고 수집 시각이 표시돼요). · '지금 수집'은 열쇠를 입력한 기기에서만 작동해요(버튼을 오른쪽 클릭하면 열쇠 삭제). · 분류와 핵심 조건은 자동으로 뽑은 것이라 틀릴 수 있어요.</p>
 </main>
 <script>
 let D = __DATA__;
@@ -118,21 +128,82 @@ const color = Object.fromEntries(D.brands.map(b => [b.key, b.color]));
 const label = Object.fromEntries(D.brands.map(b => [b.key, b.label]));
 const WD = "일월화수목금토";
 const dLabel = d => { const x = new Date(d + "T00:00:00"); return `${d.slice(5).replace("-", "/")}(${WD[x.getDay()]})`; };
-$("datePick").innerHTML = DATES.map((x, i) => `<option value="${x.date}">${dLabel(x.date)}${i === 0 ? " 최신" : ""}</option>`).join("");
+$("datePick").innerHTML = DATES.map((x, i) => `<option value="${x.date}">${dLabel(x.date)}${x.time ? " " + x.time : ""}${i === 0 ? " 최신" : ""}</option>`).join("");
 async function loadDate(d) {
   if (d !== D.date) D = d === LATEST && window.__latest ? window.__latest : await (await fetch(`data/${d}.json`)).json();
   $("datePick").value = d;
-  $("dateText").textContent = d;
+  $("dateText").textContent = (D.date + " " + (D.time || "")).trim();
   const info = DATES.find(x => x.date === d);
   $("dl").href = d === LATEST ? "latest.xlsx" : `xlsx/${d}.xlsx`;
   $("dl").style.display = info && info.xlsx ? "" : "none";
   $("past").style.display = d === LATEST ? "none" : "block";
-  $("past").innerHTML = d === LATEST ? "" : `${dLabel(d)}에 수집한 지난 기록을 보고 있어요. 원문 링크는 이미 사라졌을 수 있지만, 아래 내용은 수집 당시 그대로예요.<button id="toLatest">최신으로</button>`;
+  $("past").innerHTML = d === LATEST ? "" : `${dLabel(d)}${D.time ? " " + D.time : ""}에 수집한 지난 기록을 보고 있어요. 원문 링크는 이미 사라졌을 수 있지만, 아래 내용은 수집 당시 그대로예요.<button id="toLatest">최신으로</button>`;
   if (d !== LATEST) $("toLatest").onclick = () => loadDate(LATEST);
   S.brand = S.store = S.sub = ""; render();
 }
 window.__latest = D;
 $("datePick").onchange = e => loadDate(e.target.value);
+
+/* ── 지금 수집: 열쇠(토큰)는 이 브라우저에만 저장. 페이지 안에는 들어 있지 않음 ── */
+const REPO = "Heenbini/outlet-event-collector", WF = "collect.yml", TK = "oec_token";
+const store = { get: () => { try { return localStorage.getItem(TK) || ""; } catch (e) { return ""; } },
+                set: v => { try { localStorage.setItem(TK, v); } catch (e) {} },
+                del: () => { try { localStorage.removeItem(TK); } catch (e) {} } };
+const gh = (path, opt = {}) => fetch(`https://api.github.com/repos/${REPO}${path}`, { ...opt,
+  headers: { "Accept": "application/vnd.github+json", "Authorization": `Bearer ${store.get()}`, ...(opt.headers || {}) } });
+const box = html => { $("runbox").style.display = html ? "block" : "none"; $("runbox").innerHTML = html; };
+let polling = null;
+
+function askToken(msg = "") {
+  box(`<b>지금 수집 설정</b> (이 기기에서 처음 한 번만)<br>
+    <span class="muted">${msg || "GitHub에서 만든 열쇠(토큰)를 붙여넣어 주세요. 열쇠는 이 브라우저에만 저장되고 다른 사람에게는 보이지 않아요."}</span>
+    <input id="tkIn" type="password" placeholder="github_pat_ 로 시작하는 열쇠" autocomplete="off">
+    <div class="btns"><button class="main" id="tkSave">저장하고 수집 시작</button><button id="tkCancel">닫기</button></div>`);
+  $("tkSave").onclick = () => { const v = $("tkIn").value.trim(); if (!v) return; store.set(v); startRun(); };
+  $("tkCancel").onclick = () => box("");
+}
+
+async function latestRun() {
+  const r = await gh(`/actions/workflows/${WF}/runs?per_page=1`);
+  if (!r.ok) return null;
+  return (await r.json()).workflow_runs[0] || null;
+}
+
+async function startRun() {
+  if (!store.get()) return askToken();
+  $("runBtn").disabled = true;
+  box("수집을 요청하는 중…");
+  const cur = await latestRun().catch(() => null);
+  if (cur && cur.status !== "completed") { box("이미 수집이 진행 중이에요. 끝날 때까지 기다릴게요."); return watch(cur.id); }
+  const r = await gh(`/actions/workflows/${WF}/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main" }) }).catch(() => null);
+  if (!r || !r.ok) {
+    $("runBtn").disabled = false;
+    return askToken(r ? "열쇠가 맞지 않거나 기한이 지났어요. 새 열쇠를 붙여넣어 주세요." : "GitHub에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.");
+  }
+  box("수집을 시작했어요. 보통 7분쯤 걸려요. 이 창을 닫아도 수집은 계속돼요.");
+  setTimeout(async () => { const run = await latestRun().catch(() => null); watch(run && run.id); }, 6000);
+}
+
+function watch(id) {
+  const started = Date.now();
+  clearInterval(polling);
+  polling = setInterval(async () => {
+    const run = id ? await gh(`/actions/runs/${id}`).then(r => r.json()).catch(() => null) : await latestRun().catch(() => null);
+    const min = Math.floor((Date.now() - started) / 60000);
+    if (!run || !run.status) return;
+    if (run.status !== "completed") return box(`수집 중… (${min}분 지남, 보통 7분)`);
+    clearInterval(polling);
+    $("runBtn").disabled = false;
+    if (run.conclusion === "success") {
+      box(`수집이 끝났어요. 웹페이지에 반영되는 데 1~2분 더 걸려요.<div class="btns" style="margin-top:8px"><button class="main" onclick="location.reload()">새로고침</button></div>`);
+    } else {
+      box(`수집이 실패했어요 (${esc(run.conclusion)}). <a href="${esc(run.html_url)}" target="_blank" rel="noopener">GitHub에서 원인 보기</a>`);
+    }
+  }, 20000);
+}
+
+$("runBtn").onclick = startRun;
+$("runBtn").oncontextmenu = e => { e.preventDefault(); if (confirm("이 기기에 저장된 열쇠를 지울까요?")) { store.del(); box(""); } };
 const S = { tab:"사은", brand:"", store:"", sub:"", q:"", onlyNew:false, from:"", to:"", range:"" };
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
@@ -247,7 +318,7 @@ def build_payload(data, prev):
                      "d": r["상세"], "pts": key_points(r["상세"]) if sa else (event_points(r["상세"]) or key_points(r["상세"])),
                      "l": r["링크"], "t": sa_kind(r["행사명"]) if sa else tag(r["행사명"]), "n": is_new})
     brands = [{"key": k, "label": lb, "color": c, "fg": fg, "stores": stores.get(k, [])} for k, lb, c, fg in BRAND_INFO]
-    return {"date": data["수집일"], "brands": brands, "rows": rows, "new": len(new_keys)}
+    return {"date": data["수집일"], "time": data.get("수집시각", ""), "brands": brands, "rows": rows, "new": len(new_keys)}
 
 
 if __name__ == "__main__":
@@ -274,12 +345,12 @@ if __name__ == "__main__":
         has_xlsx = os.path.exists(xlsx)
         if has_xlsx:
             shutil.copy(xlsx, f"docs/xlsx/{d}.xlsx")
-        dates.append({"date": d, "xlsx": has_xlsx})
+        dates.append({"date": d, "time": history[d].get("수집시각", ""), "xlsx": has_xlsx})
     dates.reverse()  # 최신이 위로
 
     cur = payloads[latest["수집일"]]
     payload = json.dumps(dict(cur, dates=dates), ensure_ascii=False).replace("</", "<\\/")
-    html = TEMPLATE.replace("__DATA__", payload).replace("__DATE__", cur["date"])
+    html = TEMPLATE.replace("__DATA__", payload).replace("__DATE__", (cur["date"] + " " + cur["time"]).strip())
     with open("docs/index.html", "w", encoding="utf-8") as f:
         f.write(html)
     if os.path.exists(f"docs/xlsx/{cur['date']}.xlsx"):
